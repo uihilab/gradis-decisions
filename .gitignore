@@ -1,0 +1,16 @@
+# assembled by js/scripts/assemble.mjs
+js/src/py/
+js/src/ort/
+js/models/
+node_modules/
+package-lock.json
+
+# Python builds
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# local tooling
+.claude/

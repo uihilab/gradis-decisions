@@ -1,0 +1,825 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gradis-decisions: flood forecasts from a shallow-water simulation's state</title>
+<meta name="description" content="gradis-decisions: physics builds candidate water surfaces from a shallow-water simulation's state, and small networks choose among them. Interactive example and how it works.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.05);
+    --accent: #2a78d6; --accent-ink: #ffffff;
+    --cmp-both: #2a78d6; --cmp-gradis: #eb6834; --cmp-emu: #1baf7a;
+    --bar: #b7d3f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.06);
+      --accent: #3987e5; --accent-ink: #ffffff;
+      --cmp-both: #3987e5; --cmp-gradis: #d95926; --cmp-emu: #199e70;
+      --bar: #1c5cab;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  html { scroll-behavior: smooth; }
+  body.viz-root { background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--accent); }
+  .wrap { width: 100%; padding: 0 clamp(16px, 3vw, 40px); }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 0; border-bottom: 1px solid var(--ring); }
+  .brand { font-weight: 700; font-size: 17px; letter-spacing: -0.01em; color: var(--ink); text-decoration: none; }
+  .top nav { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+  .hero { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 28px; padding: 26px 0 8px; align-items: end; }
+  @media (max-width: 980px) { .hero { grid-template-columns: 1fr; } }
+  .hero h1 { margin: 0 0 10px; font-size: clamp(24px, 2.6vw, 34px); line-height: 1.15; letter-spacing: -0.02em; }
+  .hero p { margin: 0 0 8px; color: var(--ink-2); font-size: 16px; max-width: 900px; }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 13px; color: var(--ink-2); }
+  h2 { font-size: 22px; margin: 40px 0 14px; letter-spacing: -0.01em; }
+  .app { display: grid; gap: 20px; align-items: start;
+         grid-template-columns: minmax(260px, 1fr) auto minmax(330px, 1.15fr); grid-template-areas: "guide map panel"; }
+  .guide { grid-area: guide; display: grid; gap: 12px; } figure.map { grid-area: map; } .panel { grid-area: panel; }
+  @media (max-width: 1200px) { .app { grid-template-columns: auto minmax(300px, 1fr); grid-template-areas: "map panel" "guide guide"; }
+    .guide { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 760px) { .app { grid-template-columns: 1fr; grid-template-areas: "guide" "map" "panel"; } .guide { grid-template-columns: 1fr; } }
+  .card { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
+  .panel { display: grid; gap: 12px; }
+  .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .facts { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13.5px; }
+  .facts dt { color: var(--muted); } .facts dd { margin: 0; color: var(--ink); }
+  .calc p { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); } .calc p:last-child { margin: 0; }
+  .calc .katex-display { margin: 8px 0; font-size: 1.02em; overflow-x: auto; overflow-y: hidden; }
+  figure.map { margin: 0; position: relative; justify-self: center; }
+  #map { display: block; height: min(86vh, 920px); width: auto; max-width: 100%; border-radius: 12px; border: 1px solid var(--ring); cursor: crosshair; background: var(--surface-1); }
+  .scalebar { position: absolute; left: 12px; bottom: 12px; font-size: 11px; color: var(--ink); background: var(--surface-1); border: 1px solid var(--ring); border-radius: 6px; padding: 3px 8px 4px; }
+  .scalebar i { display: block; height: 4px; border: 1.5px solid var(--ink); border-top: 0; margin-top: 2px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); color: var(--ink); border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; display: none; z-index: 2; }
+  .tip b { font-weight: 600; } .tip .k { color: var(--ink-2); }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--wash); border-radius: 9px; padding: 3px; gap: 3px; }
+  .seg button { border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; padding: 7px 4px; border-radius: 7px; cursor: pointer; line-height: 1.2; }
+  .seg button[aria-pressed="true"] { background: var(--surface-1); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.12); font-weight: 600; }
+  .time { display: flex; align-items: baseline; gap: 10px; }
+  .time .big { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .phase { font-size: 13px; padding: 2px 8px; border-radius: 99px; background: var(--wash); color: var(--ink-2); }
+  .phase.fc { background: var(--accent); color: var(--accent-ink); }
+  .row { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  .play { border: 1px solid var(--ring); background: var(--surface-1); color: var(--ink); border-radius: 8px; width: 36px; height: 30px; cursor: pointer; font-size: 13px; }
+  .ticks { position: relative; height: 16px; margin: 2px 46px 0 0; font-size: 11px; color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 0; font-size: 12px; color: var(--ink-2); }
+  .legend .sw { display: inline-flex; flex-direction: column; min-width: 38px; flex: 1; }
+  .legend .sw i { height: 10px; margin-right: 2px; }
+  .legend .sw:first-child i { border-radius: 4px 0 0 4px; } .legend .sw:last-child i { border-radius: 0 4px 4px 0; margin-right: 0; }
+  .legend.cat { gap: 6px 14px; } .legend.cat .sw { flex-direction: row; align-items: center; gap: 6px; flex: 0 0 auto; min-width: 0; }
+  .legend.cat .sw i { width: 12px; height: 12px; border-radius: 3px !important; margin: 0; }
+  .note { font-size: 12.5px; color: var(--ink-2); margin: 8px 0 0; }
+  table.scores { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  table.scores th { font-weight: 500; color: var(--muted); font-size: 12px; text-align: right; padding: 0 6px 6px; }
+  table.scores th:first-child, table.scores td:first-child { text-align: left; }
+  table.scores td { text-align: right; padding: 6px; border-top: 1px solid var(--grid); }
+  table.scores tbody tr { cursor: pointer; } table.scores tbody tr:hover { background: var(--wash); }
+  table.scores tr[aria-selected="true"] td { background: var(--wash); font-weight: 650; }
+  #bars { width: 100%; height: auto; display: block; overflow: visible; }
+  #bars text { font-size: 10.5px; fill: var(--muted); }
+  #bars .bar { fill: var(--bar); } #bars .bar.on { fill: var(--accent); }
+  #bars .hit { fill: transparent; cursor: default; }
+  .choice { font-size: 13.5px; margin: 0 0 6px; } .choice b { font-variant-numeric: tabular-nums; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); font-size: 14px; }
+
+
+  /* views */
+  .view { display: none; } .view.on { display: block; }
+  .top nav a { color: var(--ink-2); text-decoration: none; padding: 4px 0; border-bottom: 2px solid transparent; }
+  .top nav a:hover { color: var(--ink); }
+  .top nav a[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+  .lead-in { margin: 6px 0 18px; color: var(--ink-2); max-width: 110ch; }
+
+  /* overview */
+  .ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  a.ideacard { display: block; background: var(--surface-1); border: 1px solid var(--ring); border-radius: 12px; padding: 16px 18px; color: var(--ink); text-decoration: none; }
+  a.ideacard:hover { border-color: var(--accent); }
+  .ideacard .n { font-size: 12px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+  .ideacard h3 { margin: 4px 0 6px; font-size: 17px; letter-spacing: -0.01em; }
+  .ideacard p { margin: 0; color: var(--ink-2); font-size: 14px; }
+  .overfig { margin: 30px 0 0; } .overfig img { width: 100%; border-radius: 10px; border: 1px solid var(--ring); background: #fff; }
+  .overfig figcaption { font-size: 13px; color: var(--ink-2); margin-top: 6px; max-width: 140ch; }
+
+  /* how it works */
+  .how { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 44px; align-items: start; padding-top: 26px; }
+  @media (max-width: 980px) { .how { grid-template-columns: 1fr; gap: 10px; } }
+  .rail { position: sticky; top: 16px; font-size: 14px; }
+  .rail ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: i; }
+  .rail a { display: grid; grid-template-columns: 22px 1fr; padding: 7px 10px; border-radius: 8px; color: var(--ink-2); text-decoration: none; }
+  .rail a::before { counter-increment: i; content: counter(i); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rail a:hover { background: var(--wash); color: var(--ink); }
+  .rail a[aria-current="page"] { background: var(--surface-1); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--ring); }
+  .idea { display: none; } .idea.on { display: block; }
+  .idea .kicker { font-size: 12px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+  .idea h2 { margin: 4px 0 10px; font-size: clamp(22px, 2.2vw, 28px); letter-spacing: -0.02em; }
+  .idea .big { font-size: 18px; line-height: 1.5; color: var(--ink); max-width: 78ch; margin: 0 0 18px; }
+  .idea h3 { font-size: 16px; margin: 26px 0 6px; }
+  .idea p, .idea li { max-width: 86ch; color: var(--ink-2); }
+  .idea p b, .idea li b { color: var(--ink); }
+  .idea .katex-display { margin: 14px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+  .why { border-left: 3px solid var(--accent); background: var(--surface-1); border-radius: 0 10px 10px 0; padding: 12px 16px; margin: 22px 0; max-width: 90ch; }
+  .why p { margin: 0; color: var(--ink); }
+  .seeit { display: inline-block; margin-top: 6px; font-weight: 600; text-decoration: none; }
+  .pn { display: flex; justify-content: space-between; gap: 16px; margin-top: 34px; padding-top: 14px; border-top: 1px solid var(--ring); font-size: 14px; }
+  .pn a { text-decoration: none; } .pn span { color: var(--muted); display: block; font-size: 12px; }
+
+  /* cross-section */
+  .xs { margin: 16px 0 6px; max-width: 980px; }
+  .xs svg { width: 100%; height: auto; display: block; }
+  .xs .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .xs .seg { grid-template-columns: repeat(2, auto); }
+  .xs .seg button { padding: 6px 12px; }
+  .xs .read { font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; min-width: 22ch; }
+  .xs text { font-size: 12px; fill: var(--ink-2); }
+  table.plain { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin: 10px 0; }
+  table.plain th { font-weight: 500; color: var(--muted); font-size: 12.5px; text-align: right; padding: 0 14px 6px 0; }
+  table.plain td { text-align: right; padding: 6px 14px 6px 0; border-top: 1px solid var(--grid); }
+  table.plain th:first-child, table.plain td:first-child { text-align: left; }
+  footer { margin-top: 40px; border-top: 1px solid var(--ring); }
+  footer .wrap { padding-top: 18px; padding-bottom: 22px; }
+  .hilab { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+  .hilab img { height: 30px; width: auto; display: block; }
+  .hilab b { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; color: var(--ink); line-height: 1.25; }
+  .hilab span { display: block; font-size: 11px; letter-spacing: 0.02em; color: var(--ink-2); line-height: 1.25; }
+</style>
+</head>
+<body class="viz-root">
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="#overview">gradis-decisions</a>
+    <nav>
+      <a href="#overview" data-nav="overview">Overview</a>
+      <a href="#example" data-nav="example">Example</a>
+      <a href="#handoff" data-nav="how">How it works</a>
+      <a href="https://hydroinformatics.tulane.edu/lab/gradis-decisions/">Live demo in GRADIS</a>
+      <a href="https://github.com/uihilab/gradis-decisions">GitHub</a>
+    </nav>
+  </div>
+
+  <!-- ===================================================== overview -->
+  <div class="view" data-view="overview">
+    <section class="hero">
+      <div>
+        <h1>Flood forecasts to 48 hours from the state of a shallow-water simulation, in seconds</h1>
+        <p><b>gradis-decisions</b> is an open-source flood emulator for Python and the browser. It takes over from a
+          two-dimensional shallow-water simulation. Physics builds candidate water surfaces from the simulated state, and
+          small networks choose among them. The result is depth, velocity, and a calibrated flood probability up to 48
+          hours ahead, at locations the networks were never trained on.</p>
+        <p><a href="#example">Explore one forecast against the solver</a>, or read <a href="#handoff">how it works</a> in six ideas.</p>
+      </div>
+      <div class="stats">
+        <div class="stat"><b>1–48 h</b><span>six leads from one hand-off</span></div>
+        <div class="stat"><b>21</b><span>candidate water surfaces per segment and lead</span></div>
+        <div class="stat"><b>~6 s</b><span>all six leads, laptop CPU</span></div>
+        <div class="stat"><b>57,623</b><span>network parameters</span></div>
+      </div>
+    </section>
+    <h2>How it works, in six ideas</h2>
+    <div class="ideas" id="ideacards"></div>
+    <figure class="overfig">
+      <img src="architecture.jpg" alt="The hand-off and the emulator" loading="lazy">
+      <figcaption>(a) GRADIS runs to the issue time and past it. (b) Segments and candidate water surfaces built from the
+        hand-off state. (c) LSTM in, decision step, and LSTM out. (d) Depth, flood probability, and speed at each lead,
+        written into GRADIS.</figcaption>
+    </figure>
+  </div>
+
+  <!-- ===================================================== example -->
+  <div class="view" data-view="example">
+    <h2>One forecast, against GRADIS</h2>
+    <p class="lead-in">The test case that ships with the package, forecast with the package itself. GRADIS kept running
+      past the hand-off, so its maps at 1, 3, 6, and 12 h are the truth here. The left card gives the calculation behind
+      the selected layer.</p>
+    <div class="app">
+      <div class="guide">
+        <div class="card calc">
+          <div class="label" id="calct">Depth</div>
+          <div id="calc"></div>
+        </div>
+        <div class="card">
+          <div class="label">This example</div>
+          <dl class="facts" id="facts"></dl>
+          <p class="note">Built by <code>docs/build_demo.py</code>.</p>
+        </div>
+      </div>
+
+      <figure class="map">
+        <canvas id="map" aria-label="Flood map"></canvas>
+        <div id="loading">Loading the forecast…</div>
+        <div class="scalebar" id="scale"><span>1 km</span><i></i></div>
+        <div class="tip" id="tip"></div>
+      </figure>
+
+      <aside class="panel">
+        <div class="card">
+          <div class="label">Map</div>
+          <div class="seg" id="layers" role="group" aria-label="Map layer">
+            <button data-l="depth" aria-pressed="true">Depth</button>
+            <button data-l="speed" aria-pressed="false">Speed</button>
+            <button data-l="pw" aria-pressed="false">Flood<br>probability</button>
+            <button data-l="cmp" aria-pressed="false">vs GRADIS</button>
+          </div>
+          <div id="legend" class="legend" style="margin-top:12px"></div>
+          <p class="note" id="lnote"></p>
+        </div>
+
+        <div class="card">
+          <div class="time"><span class="big" id="tl">+0.0 h</span><span class="phase" id="phase">GRADIS</span></div>
+          <div class="row">
+            <button class="play" id="play" aria-label="Play">▶</button>
+            <input type="range" id="t" min="0" max="0" value="0" step="1" aria-label="Hours after the issue time">
+          </div>
+          <div class="ticks" id="ticks"></div>
+        </div>
+
+        <div class="card">
+          <div class="label">Scores against GRADIS</div>
+          <table class="scores">
+            <thead><tr><th>Lead</th><th>CSI, map</th><th>CSI<sub>Δ</sub>, forecast</th><th>CSI<sub>Δ</sub>, persistence</th></tr></thead>
+            <tbody id="scores"></tbody>
+          </table>
+          <p class="note">CSI<sub>Δ</sub> scores only the cells whose wet state changed since the issue time
+            (<a href="#change">idea 6</a>). Persistence holds the hand-off state.</p>
+        </div>
+
+        <div class="card">
+          <div class="label" id="segt">Segment</div>
+          <p class="choice" id="choice"></p>
+          <svg id="bars" viewBox="0 0 340 150" role="img" aria-label="Probability of each candidate water surface"></svg>
+          <p class="note">The calibrated probability of each of the 21 candidates (<a href="#candidates">idea 2</a>) of the
+            outlined segment. Click the map to choose another segment.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ===================================================== how it works -->
+  <div class="view" data-view="how">
+    <div class="how">
+      <nav class="rail" aria-label="How it works"><ol id="rail"></ol></nav>
+      <div>
+
+        <article class="idea" data-idea="handoff">
+          <div class="kicker">Idea 1</div>
+          <h2>Hand off the state, then jump to each lead</h2>
+          <p class="big">The solver is the expensive part, so it runs only a few minutes past the issue time. The emulator
+            maps the simulated state straight to each lead. Nothing is time-stepped after the hand-off.</p>
+          <h3>Why a solver is slow</h3>
+          <p>An explicit shallow-water solver advances in steps bounded by the Courant–Friedrichs–Lewy condition,</p>
+          $$\Delta t \;\le\; C\,\frac{\Delta x}{\max_i\big(|\mathbf u_i| + \sqrt{g\,h_i}\big)}, \tag{1}$$
+          <p>so on cells of 5 to 14 m and depths of a few meters a step covers on the order of a second, and every cell is
+            updated at every step. A day of forecast is tens of thousands of steps over up to a million cells.</p>
+          <h3>What the emulator computes</h3>
+          <p>A forecast is issued at \(t_0\). GRADIS runs to the hand-off \(t_D = t_0 + D\), with
+            \(D \in \{5, 10, 15, 20, 25, 30\}\) min, and the emulator returns the state at the leads
+            \(L \in \{1, 3, 6, 12, 24, 48\}\) h directly:</p>
+          $$\big(h,\ \mathbf u,\ P_{\text{wet}}\big)(t_0 + L) \;=\; \mathcal E\big(z,\ h_0,\ h_D,\ \mathbf u_D,\ Q_{\le t_0+L},\ \mathcal H_{\le t_0};\ L\big). \tag{2}$$
+          <p>Here \(z\) is the terrain, \(h_0\) and \(h_D\) the solver's depth at the issue time and at the hand-off,
+            \(\mathbf u_D\) its velocity at the hand-off, \(Q\) the inflow hydrographs (observed to \(t_0\), forecast after
+            it), and \(\mathcal H\) the recorded history of the domain: stored volume, outlet discharge, and depth and level
+            at the gauges. Between two leads \(L_a < t < L_b\), every cell is interpolated linearly,</p>
+          $$x(t) = x(L_a) + \frac{t - L_a}{L_b - L_a}\,\big(x(L_b) - x(L_a)\big), \tag{3}$$
+          <p>and before the first lead the interpolation starts from the hand-off state.</p>
+          <h3>What the minutes past the issue time buy</h3>
+          <p>The solver's state at \(t_D\) shows where water is moving and how fast each cell is rising. Each hand-off time
+            has its own trained networks. A longer hand-off shows more of that change and costs more simulation. With
+            \(D = 30\) min the candidates are built from the hand-off state and include trend candidates
+            (<a href="#candidates">idea 2</a>); the networks for 5 to 25 min use level candidates built from the issue-time
+            state.</p>
+          <div class="why"><p>Six leads cost a few network evaluations per segment and the decoding of the chosen surfaces,
+            about 6 s on a laptop CPU for this example. The cost does not grow with the lead.</p></div>
+          <div class="pn"></div>
+        </article>
+
+        <article class="idea" data-idea="candidates">
+          <div class="kicker">Idea 2</div>
+          <h2>Physics proposes the water surfaces</h2>
+          <p class="big">The networks never output a depth. Simple hydraulics turns the solver's state into a short list of
+            candidate water surfaces for every part of the floodplain, and the forecast is always one of them, laid on the
+            real terrain at the solver's resolution.</p>
+          <h3>Segments</h3>
+          <p>The floodplain is divided once, from the terrain alone. A priority-flood pass gives every cell \(i\) its flood
+            level \(f_i\), the lowest water level at which it connects to the outlet. Cells are grouped in bands of 0.5 m,</p>
+          $$b_i = \left\lfloor \frac{f_i - f_{\min}}{0.5\ \text{m}} \right\rfloor + 1, \tag{4}$$
+          <p>and each connected part of a band is a segment. Cells of a segment fill and drain together, so one choice per
+            segment and lead describes the flood.</p>
+          <h3>The hand-off water surface</h3>
+          <p>From the solver's depth \(h_D\), the footprint, water surface, and reach are</p>
+          $$F = \{\, i : h_{D,i} > 0.05\ \text{m} \,\}, \qquad \eta_i = z_i + h_{D,i}\ \ (i \in F), \qquad R = \{\, i : \operatorname{dist}(i, F) \le 400\ \text{cells} \,\}, \tag{5}$$
+          <p>with \(\eta\) extended to dry cells from the nearest footprint cell.</p>
+          <h3>Level candidates</h3>
+          <p>A level candidate raises or lowers a segment's water surface by \(\delta_k\),</p>
+          $$\delta \in \{-4, -3, -2, -1.5, -1, -0.5, -0.25, 0, 0.25, 0.5, 1, 1.5, 2, 3, 4\}\ \text{m}, \tag{6}$$
+          $$h_{k,i} = \begin{cases} \max(\eta_i + \delta_k - z_i,\, 0) & \text{if } i \in R \text{ and } \delta_k > 0, \text{ or } i \in F \text{ and } \delta_k \le 0,\\[2pt] 0 & \text{otherwise.} \end{cases} \tag{7}$$
+          <p>A rise can wet new ground, a fall stays inside the footprint, and \(\delta = 0\) holds the hand-off depth. The
+            candidates are nested: a larger \(\delta\) never dries a cell that a smaller one wets.</p>
+          <h3>Trend candidates</h3>
+          <p>A level surface ignores where the water is actually going. The solver has shown how every cell changed over the
+            hand-off minutes, \(\Delta_i = h_{D,i} - h_{0,i}\), extended outside \(F\) from the nearest footprint cell and kept
+            there only where positive. A trend candidate continues that change at rate \(c\):</p>
+          $$d_{c,i} = \operatorname{clip}\!\Big(c\,\Delta_i\,\frac{L - D}{D},\ -4\ \text{m},\ 4\ \text{m}\Big), \qquad c \in \{0.25, 0.5, 1, 1.5, 2, 3\}, \tag{8}$$
+          $$h_{c,i} = \begin{cases} \max(\eta_i + d_{c,i} - z_i,\, 0) & \text{if } i \in F,\\[2pt] \min\!\big(\max(\eta_i + d_{c,i} - z_i,\, 0),\ d_{c,i}\big) & \text{if } i \in R \setminus F \text{ and } d_{c,i} > 0,\\[2pt] 0 & \text{otherwise.} \end{cases} \tag{9}$$
+          <p>A dry cell gains at most the projected rise, so low ground the solver keeps dry behind a bank is not filled to
+            the river's level. Each segment has \(K = 21\) candidates at each lead.</p>
+          <div class="card xs">
+            <div class="ctl">
+              <div class="seg" id="xsmode" role="group" aria-label="Candidate type">
+                <button data-m="level" aria-pressed="true">Level δ</button>
+                <button data-m="trend" aria-pressed="false">Trend c</button>
+              </div>
+              <input type="range" id="xsk" min="0" max="14" value="9" step="1" aria-label="Candidate" style="max-width:360px">
+              <span class="read" id="xsread"></span>
+            </div>
+            <svg id="xs" viewBox="0 0 900 260" role="img" aria-label="Cross-section of a valley with a candidate water surface"></svg>
+            <p class="note">A schematic valley section, 1 km wide, at a 6 h lead from a 30 min hand-off (Eqs. 7 to 9). The
+              dashed line is the hand-off water surface; blue is the candidate. The channel rose 6 cm over the hand-off
+              minutes. Compare a level rise with a trend on the low ground behind the bank.</p>
+          </div>
+          <h3>Velocity candidates</h3>
+          <p>The hand-off velocity \(\mathbf u_D\), extended from the nearest wet cell, is scaled by a factor</p>
+          $$\varphi \in \{0,\ 0.25,\ 0.5,\ 0.75,\ 1,\ 1.25,\ 1.5,\ 2,\ 3\} \tag{10}$$
+          <p>on the cells wet under the chosen depth; \(\varphi = 1\) holds the hand-off field.</p>
+          <div class="why"><p>Every forecast is a water surface the terrain allows, built at the solver's resolution. The
+            networks only rank a few physical alternatives, which is a much smaller problem than predicting a depth map,
+            and one that looks the same on any river.</p></div>
+          <a class="seeit" href="#example?layer=depth">See the candidates of one segment in the example →</a>
+          <div class="pn"></div>
+        </article>
+
+        <article class="idea" data-idea="choice">
+          <div class="kicker">Idea 3</div>
+          <h2>Small networks choose, one segment and lead at a time</h2>
+          <p class="big">Every candidate is described by what it would do, physically, and three small networks score the
+            candidates. One reads the river's inflow, one scores each candidate, and one makes the six leads of a segment
+            agree.</p>
+          <h3>What a candidate looks like to the networks</h3>
+          <p>Each candidate is 54 numbers in five groups: the candidate and its segment (how much ground it wets and how
+            deep), hydrology (how the inflow changes by the lead, and the rise a Manning rating would give), routing context
+            (where the rising front is and how soon it reaches the segment), height context (how far the dry ground stands
+            above the water), and the hand-off context (how the segment changed since the issue time). None of them is a
+            coordinate or a river name.</p>
+          <h3>LSTM in: the inflow and the history</h3>
+          <p>An LSTM with 32 units reads the run on a 30-min grid. Each step \(\mathbf s_n\) holds the specific discharge
+            \(\log(1 + 1000\,Q/A)\) of up to six inflows, the recorded history to \(t_0\), clocks, and six river traits. Its
+            state at the step of \(t_0 + L\) summarizes the lead:</p>
+          $$\mathbf h_L = \operatorname{LSTM_{in}}\big(\mathbf s_1, \ldots, \mathbf s_{n(t_0 + L)}\big) \in \mathbb R^{32}. \tag{11}$$
+          <h3>Decision network: one score per candidate</h3>
+          <p>The normalized features \(\tilde{\mathbf x}_{L,k}\) of candidate \(k\), joined to \(\mathbf h_L\), pass through
+            two layers of 64 units:</p>
+          $$z_{L,k} = \mathbf w_3^{\top}\, \operatorname{GELU}\!\Big(\mathbf W_2\, \operatorname{GELU}\big(\mathbf W_1 [\tilde{\mathbf x}_{L,k};\, \mathbf h_L] + \mathbf b_1\big) + \mathbf b_2\Big) + b_3. \tag{12}$$
+          <p>The same weights score every candidate, so the network compares alternatives and never sees how many cells or
+            segments a domain has.</p>
+          <h3>LSTM out: the leads agree</h3>
+          <p>A segment that rises at 6 h is likely higher at 12 h. A bidirectional LSTM runs along the six leads of a
+            segment, reading the scores \(\mathbf z_L\), a code \(\mathbf e_L\) of the lead, a mask \(m_L\), and
+            \(\mathbf h_L\), and a zero-initialized layer \(g\) corrects the scores:</p>
+          $$\boldsymbol\ell_L = \mathbf z_L + g(\mathbf o_L), \qquad \mathbf o_L = \operatorname{BiLSTM}\big(\{\mathbf z_{L'}, \mathbf e_{L'}, m_{L'}, \mathbf h_{L'}\}_{L'}\big)_L. \tag{13}$$
+          <p>A fourth network of the same size scores the nine velocity factors from \(\mathbf h_L\), \(\mathbf o_L\), and the
+            features of \(\delta = 0\). It is trained last, with every other weight frozen, so it cannot change the depth.</p>
+          <h3>From choices to maps</h3>
+          <p>With \(p_{L,k}\) the probabilities of <a href="#probability">idea 5</a>, every segment takes its most probable
+            candidate and factor:</p>
+          $$\hat k_L = \arg\max_k p_{L,k}, \qquad h_i(t_0 + L) = h_{\hat k_L, i}, \qquad \mathbf u_i(t_0 + L) = \hat\varphi_L\, \mathbf u_{D,i}\ \ \text{where } h_i > 0.05\ \text{m}. \tag{14}$$
+          <div class="why"><p>The four networks hold 57,623 parameters. Because they score physical descriptions, the same
+            weights forecast rivers they were never trained on.</p></div>
+          <a class="seeit" href="#example?layer=depth">See the chosen surfaces in the example →</a>
+          <div class="pn"></div>
+        </article>
+
+        <article class="idea" data-idea="regret">
+          <div class="kicker">Idea 4</div>
+          <h2>Learn from the outcome of every candidate</h2>
+          <p class="big">In training, the solver's answer is known, so the error of every candidate is known too. The
+            networks learn which candidate to choose, and how costly each wrong choice is.</p>
+          <h3>The error of each candidate</h3>
+          <p>Against the solver's depth \(h^*\) at \(t_0 + L\), over the \(n_s\) cells of segment \(s\),</p>
+          $$E_k = \Big(\frac{1}{n_s}\sum_{i \in s} \big(h_{k,i} - h^*_i\big)^2\Big)^{1/2}. \tag{15}$$
+          <p>With \(X_k\) the misses plus false alarms of candidate \(k\) as a share of the segment, the regrets are
+            \(r^E_k = E_k - \min_j E_j\) and \(r^X_k = X_k - \min_j X_j\).</p>
+          <h3>The target</h3>
+          $$k^* = \arg\min_k \big(\alpha\, r^E_k + \beta\, r^X_k\big), \tag{16}$$
+          <p>with ties broken toward \(\delta = 0\). Depth and extent both count, so a candidate is not chosen for a good mean
+            depth with the wrong flood edge.</p>
+          <h3>The loss</h3>
+          $$\mathcal L = -\log p_{k^*} \;+\; \alpha \sum_k p_k\, r^E_k \;+\; \beta \sum_k p_k\, r^X_k, \qquad \alpha = 10\ \text{m}^{-1},\ \ \beta = 20. \tag{17}$$
+          <p>The cross-entropy alone punishes the second-best candidate as hard as the worst. The expected-regret terms make
+            a nearly equal choice cost nearly nothing and a far-off one cost a lot. The velocity network is trained the same
+            way on the vector error of each factor:</p>
+          $$\mathcal L_V = \gamma\Big(-\log q_{\varphi^*} + \sum_\varphi q_\varphi\, r^V_\varphi\Big), \qquad \gamma = 5\ \text{s m}^{-1}. \tag{18}$$
+          <div class="why"><p>Decisions whose level candidates differ by no more than 1 mm in error teach nothing and are left
+            out. The networks were trained on 40 flood events and tested once on 23 held out, at 17 gauges, 9 of which no
+            training event used.</p></div>
+          <div class="pn"></div>
+        </article>
+
+        <article class="idea" data-idea="probability">
+          <div class="kicker">Idea 5</div>
+          <h2>A flood probability without an ensemble</h2>
+          <p class="big">The networks give a probability for every candidate. Since each candidate is a map, a calibrated
+            chance that each cell floods follows directly, from one forward pass.</p>
+          <h3>Three seeds, averaged</h3>
+          $$\bar p_{L,k} = \frac{1}{3}\sum_{s=1}^{3} \operatorname{softmax}\big(\boldsymbol\ell^{(s)}_L\big)_k. \tag{19}$$
+          <h3>One temperature per lead</h3>
+          $$p_{L,k} = \frac{\bar p_{L,k}^{\,1/T_L}}{\sum_{j=1}^{K} \bar p_{L,j}^{\,1/T_L}}. \tag{20}$$
+          <p>Each \(T_L\) is fitted on out-of-fold forecasts of the training events by golden-section search on
+            \(\log T_L \in [\log 0.25, \log 8]\), minimizing the negative log-likelihood of the target candidate
+            (Eq. 16). Calibration changes how sure the forecast is, never which candidate it chooses.</p>
+          <h3>From candidates to cells</h3>
+          $$P(\text{wet}_i) = \sum_{k=1}^{K} p_{L,k}\; \mathbb 1\!\left[h_{k,i} > 0.05\ \text{m}\right]. \tag{21}$$
+          <p>Because the level candidates are nested, \(P(\text{wet})\) mostly decreases from the channel toward high ground,
+            and the width of that transition shows how sure the networks are about the flood edge.</p>
+          <div class="why"><p>On the 23 held-out events the expected calibration error was 0.023 to 0.064 across leads: a cell
+            given 70 % floods close to 70 % of the time.</p></div>
+          <a class="seeit" href="#example?layer=pw">See the flood probability in the example →</a>
+          <div class="pn"></div>
+        </article>
+
+        <article class="idea" data-idea="change">
+          <div class="kicker">Idea 6</div>
+          <h2>Score the change, not the map</h2>
+          <p class="big">Most of the flood at a lead was already there at the issue time. A score over the whole map
+            rewards doing nothing, so the emulator is scored on the cells that change.</p>
+          <h3>The usual score</h3>
+          <p>With \(W_f\) and \(W_r\) the cells wet in the forecast and in the solver,</p>
+          $$\mathrm{CSI} = \frac{|W_f \cap W_r|}{|W_f \cup W_r|}. \tag{22}$$
+          <p>Holding the hand-off state (persistence) scores high on it, because the river and most of the floodplain do not
+            move in a few hours.</p>
+          <h3>The change score</h3>
+          <p>A hit is a cell whose wet state differs from the issue time in both the forecast and the solver; a false alarm
+            (fa) differs only in the forecast; and \(C\) counts the cells the solver changes:</p>
+          $$\mathrm{CSI}_\Delta = \frac{\sum \text{hit}}{\sum C + \sum \text{fa}}. \tag{23}$$
+          <p>Doing nothing scores 0, and catching every change without adding any scores 1. Two references frame it:
+            persistence (\(\delta = 0\), \(\varphi = 1\)) below, and the best candidate, the one of least error, above. No
+            choice among the candidates can beat the best candidate.</p>
+          <h3>In the example</h3>
+          <table class="plain"><thead><tr><th>Lead</th><th>CSI, map</th><th>CSI<sub>Δ</sub>, forecast</th><th>CSI<sub>Δ</sub>, persistence</th></tr></thead>
+            <tbody id="chg"></tbody></table>
+          <p>The map CSI stays high at every lead, while the change score separates the forecast from persistence. Here the
+            sums run over every cell; in the paper they run over sampled decisions with inverse-inclusion weights.</p>
+          <div class="why"><p>On the 23 held-out events, with the observed inflow as the forecast, the emulator caught more of
+            the change than persistence in all 23 at 6 h and 48 h, and in 22 at 1 h. At the nine new locations its change
+            CSI was 0.42 to 0.47 from 3 to 48 h, 59 to 70 % of the best candidate.</p></div>
+          <a class="seeit" href="#example?layer=cmp">Compare with GRADIS in the example →</a>
+          <div class="pn"></div>
+        </article>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <a class="hilab" href="https://hydroinformatics.tulane.edu/" target="_blank" rel="noopener" title="HydroInformatics Lab @ Tulane University">
+      <img src="logo_hilab.png" alt="HILab"><div><b>HydroInformatics Lab</b><span>@Tulane University</span></div>
+    </a>
+  </div>
+</footer>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const TEX = { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false };
+const tex = el => window.renderMathInElement && window.renderMathInElement(el, TEX);
+
+// ---- pages: #overview, #example[?layer=..], and one page per idea
+const IDEAS = [
+  ['handoff', 'Hand off the state, then jump to each lead', 'The solver runs a few minutes past the issue time; the emulator maps that state straight to 1 to 48 h. Nothing is time-stepped.'],
+  ['candidates', 'Physics proposes the water surfaces', 'Level and trend candidates built from the hand-off state, segment by segment. The forecast is always one of them.'],
+  ['choice', 'Small networks choose', 'LSTM in reads the inflow, a decision network scores each candidate, and LSTM out makes the six leads agree.'],
+  ['regret', 'Learn from every candidate’s outcome', 'The target weighs depth and extent errors, and the loss charges each wrong choice by how wrong it is.'],
+  ['probability', 'A flood probability without an ensemble', 'Seeds averaged, one temperature per lead, and P(wet) summed over the candidates that wet each cell.'],
+  ['change', 'Score the change, not the map', 'The change CSI counts only the cells that flood or drain, with persistence below and the best candidate above.'],
+];
+$('ideacards').innerHTML = IDEAS.map(([id, t, s], j) =>
+  `<a class="ideacard" href="#${id}"><div class="n">Idea ${j + 1}</div><h3>${t}</h3><p>${s}</p></a>`).join('');
+$('rail').innerHTML = IDEAS.map(([id, t]) => `<li><a href="#${id}" data-r="${id}">${t}</a></li>`).join('');
+document.querySelectorAll('.idea').forEach(a => {
+  const j = IDEAS.findIndex(x => x[0] === a.dataset.idea), pv = IDEAS[j - 1], nx = IDEAS[j + 1];
+  a.querySelector('.pn').innerHTML = (pv ? `<a href="#${pv[0]}"><span>← Idea ${j}</span>${pv[1]}</a>` : '<a href="#overview"><span>←</span>Overview</a>') +
+    (nx ? `<a href="#${nx[0]}" style="text-align:right"><span>Idea ${j + 2} →</span>${nx[1]}</a>` : '<a href="#example" style="text-align:right"><span>→</span>The example</a>');
+});
+let onLayer = null, wantLayer = null;                              // the explorer sets onLayer once its data is loaded
+function route() {
+  const [name, q] = location.hash.slice(1).split('?');
+  const idea = IDEAS.some(x => x[0] === name) ? name : null;
+  const view = idea ? 'how' : name === 'example' ? 'example' : 'overview';
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.dataset.view === view));
+  document.querySelectorAll('.top nav a[data-nav]').forEach(a => a.dataset.nav === view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('.idea').forEach(a => a.classList.toggle('on', a.dataset.idea === idea));
+  document.querySelectorAll('#rail a').forEach(a => a.dataset.r === idea ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const l = new URLSearchParams(q || '').get('layer');
+  if (view === 'example' && l) { wantLayer = l; if (onLayer) onLayer(l); }
+  window.scrollTo(0, 0);
+}
+addEventListener('hashchange', route); route();
+
+// ---- idea 2: a valley cross-section with level and trend candidates (Eqs. 7 to 9)
+{
+  const PTS = [[0, 9], [0.07, 6.2], [0.12, 3.4], [0.15, 2.4], [0.24, 2.3], [0.27, 3.1], [0.30, 5.0], [0.33, 5.0], [0.36, 3.3],
+    [0.43, 3.0], [0.46, 0.6], [0.54, 0.4], [0.57, 3.0], [0.68, 3.2], [0.80, 4.4], [0.92, 6.6], [1, 9]];
+  const n = 300, WIDTH = 1000, ETA = 3.3, DELTA = 0.06, GROW = (6 - 0.5) / 0.5;   // L = 6 h, D = 30 min
+  const zs = Array.from({ length: n }, (_, i) => { const x = i / (n - 1); let j = 0; while (PTS[j + 1][0] < x) j++;
+    const [x0, z0] = PTS[j], [x1, z1] = PTS[j + 1]; return z0 + (z1 - z0) * (x - x0) / (x1 - x0); });
+  const inF = new Array(n).fill(false);                           // footprint: connected to the channel below the hand-off surface
+  for (const dir of [-1, 1]) for (let i = Math.round(n / 2); i >= 0 && i < n && zs[i] < ETA - 0.05; i += dir) inF[i] = true;
+  const LEV = [-4, -3, -2, -1.5, -1, -0.5, -0.25, 0, 0.25, 0.5, 1, 1.5, 2, 3, 4], RATE = [0.25, 0.5, 1, 1.5, 2, 3];
+  let mode = 'level';
+  const depthOf = k => zs.map((z, i) => {
+    if (mode === 'level') { const d = LEV[k]; return (d > 0 || inF[i]) ? Math.max(ETA + d - z, 0) : 0; }
+    const d = Math.max(-4, Math.min(4, RATE[k] * DELTA * GROW));
+    return inF[i] ? Math.max(ETA + d - z, 0) : d > 0 ? Math.min(Math.max(ETA + d - z, 0), d) : 0;
+  });
+  const VW = 900, VH = 260, X = i => 20 + i / (n - 1) * (VW - 40), Y = v => 20 + (9.5 - v) / 10 * (VH - 50);
+  const svg = $('xs'), slider = $('xsk');
+  function drawXS() {
+    const k = +slider.value, h = depthOf(k), wet = h.map(v => v > 0.05);
+    let s = `<path d="M${X(0)},${Y(-0.5)} ${zs.map((z, i) => `L${X(i).toFixed(1)},${Y(z).toFixed(1)}`).join(' ')} L${X(n - 1)},${Y(-0.5)} Z" fill="var(--grid)" stroke="var(--axis)" stroke-width="1.5"/>`;
+    for (let i = 0; i < n; ) {                                     // water, one polygon per wet run
+      if (!wet[i]) { i++; continue; } let j = i; while (j + 1 < n && wet[j + 1]) j++;
+      const top = [], bot = [];
+      for (let m = i; m <= j; m++) { top.push(`${X(m).toFixed(1)},${Y(zs[m] + h[m]).toFixed(1)}`); bot.unshift(`${X(m).toFixed(1)},${Y(zs[m]).toFixed(1)}`); }
+      s += `<polygon points="${top.join(' ')} ${bot.join(' ')}" fill="var(--accent)" fill-opacity="0.75"/>`; i = j + 1;
+    }
+    const f0 = inF.indexOf(true), f1 = inF.lastIndexOf(true);
+    s += `<line x1="${X(f0)}" x2="${X(f1)}" y1="${Y(ETA)}" y2="${Y(ETA)}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+    s += `<text x="${X(f1) + 6}" y="${Y(ETA) + 4}">hand-off surface</text>`;
+    s += `<text x="${X(0.315 * (n - 1))}" y="${Y(5.0) - 8}" text-anchor="middle">bank</text>`;
+    s += `<text x="${X(0.195 * (n - 1))}" y="${Y(7.2)}" text-anchor="middle">low ground, dry at the hand-off</text>`;
+    s += `<text x="${X(0.5 * (n - 1))}" y="${VH - 8}" text-anchor="middle">channel</text>`;
+    svg.innerHTML = s;
+    const w = wet.filter(Boolean).length * WIDTH / n, behind = Math.max(...h.slice(Math.round(0.13 * n), Math.round(0.27 * n)));
+    const lbl = mode === 'level' ? `δ = ${LEV[k] > 0 ? '+' : ''}${LEV[k]} m` : `c = ${RATE[k]}, rise ${(RATE[k] * DELTA * GROW).toFixed(2)} m`;
+    $('xsread').innerHTML = `<b>${lbl}</b> · wet width ${Math.round(w)} m · behind the bank ${behind > 0.05 ? behind.toFixed(2) + ' m deep' : 'dry'}`;
+  }
+  document.querySelectorAll('#xsmode button').forEach(b => b.addEventListener('click', () => {
+    mode = b.dataset.m; document.querySelectorAll('#xsmode button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    slider.max = mode === 'level' ? LEV.length - 1 : RATE.length - 1; slider.value = mode === 'level' ? 9 : 2; drawXS();
+  }));
+  slider.addEventListener('input', drawXS); drawXS();
+}
+tex(document.body);                                                // every page's equations, before the data arrives
+const gz = async (name, T) => new T(await new Response((await fetch(`demo/${name}.gz`)).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+
+const [meta, depth, speed, pw, ref, z, lab, prob] = await Promise.all([
+  fetch('demo/meta.json').then(r => r.json()),
+  gz('depth.u16', Uint16Array), gz('speed.u8', Uint8Array), gz('pw.u8', Uint8Array), gz('ref.u16', Uint16Array),
+  gz('z.u16', Uint16Array), gz('lab.u16', Uint16Array), gz('prob.u8', Uint8Array)]);
+$('loading').remove();
+
+const { W, H, dx } = meta, N = W * H, F = meta.tl.length, K = meta.options.length, NS = meta.nseg;
+const refIdx = Object.fromEntries(Object.entries(meta.refs).map(([k, t], j) => [meta.tl.indexOf(t), j]));   // frame -> ref
+const refKey = Object.fromEntries(Object.entries(meta.refs).map(([k, t]) => [meta.tl.indexOf(t), k]));
+$('facts').innerHTML = [['River', meta.name], ['Gauge', `USGS ${meta.gauge}`], ['Domain', `${W} × ${H} cells at ${Math.round(dx)} m`],
+  ['Hand-off', `${Math.round(meta.handoff * 60)} min after the issue time`], ['Segments', `${meta.decided} with a decision`],
+  ['GRADIS maps', 'at 1, 3, 6, and 12 h'], ['Training', 'this flood was held out; the river was not']]
+  .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+
+// ---- colours (dataviz reference palette: blue sequential, orange as the second sequential, validated categorical slots 1-3)
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const SCALES = {
+  depth: { unit: 'm', edges: [0.05, 0.25, 0.5, 1, 2, 3, 4, 5], fmt: v => v,
+    colors: ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#104281', '#0d366b'] },
+  speed: { unit: 'm/s', edges: [0, 0.25, 0.5, 1, 1.5, 2, 3], fmt: v => v,
+    colors: ['#fde0d2', '#f9c0a6', '#f4a07b', '#eb6834', '#c9521f', '#a03e14', '#77300f'] },
+  pw: { unit: '', edges: [0.05, 0.2, 0.4, 0.6, 0.8, 0.95], fmt: v => `${Math.round(v * 100)}%`,
+    colors: ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#104281'] },
+};
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+
+// ---- terrain shading (once per colour scheme)
+const zf = new Float32Array(N); for (let i = 0; i < N; i++) zf[i] = meta.z0 + z[i] / 100;
+let shade;
+function buildShade() {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  shade = new Uint8ClampedArray(N * 3);
+  const az = 315 * Math.PI / 180, alt = 45 * Math.PI / 180, EX = 2;           // sun from the north-west; relief x2
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < N; i++) { if (zf[i] < lo) lo = zf[i]; if (zf[i] > hi) hi = zf[i]; }
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const i = r * W + c, a = zf[r * W + Math.max(c - 1, 0)], b = zf[r * W + Math.min(c + 1, W - 1)];
+    const u = zf[Math.max(r - 1, 0) * W + c], d = zf[Math.min(r + 1, H - 1) * W + c];
+    const gx = (b - a) / (2 * dx) * EX, gy = (d - u) / (2 * dx) * EX;
+    const slope = Math.atan(Math.hypot(gx, gy)), aspect = Math.atan2(gy, -gx);
+    let s = Math.sin(alt) * Math.cos(slope) + Math.cos(alt) * Math.sin(slope) * Math.cos(az - aspect);
+    s = Math.max(0, Math.min(1, s));
+    const e = (zf[i] - lo) / (hi - lo);                          // low ground slightly lighter: reads as the valley
+    const v = dark ? 34 + 46 * s - 10 * e : 196 + 52 * s - 14 * e;
+    shade[i * 3] = v + (dark ? 0 : 4); shade[i * 3 + 1] = v + (dark ? 0 : 2); shade[i * 3 + 2] = v - (dark ? 2 : 4);
+  }
+}
+buildShade();
+
+// ---- map
+const cv = $('map'); cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), px = img.data;
+let layer = 'depth', f = 0, sel = 0, playing = null;
+
+const classOf = (edges, v) => { let k = -1; for (let j = 0; j < edges.length; j++) if (v >= edges[j]) k = j; return k; };
+function valueAt(l, fr, i) {
+  if (l === 'depth') return depth[fr * N + i] / 100;
+  if (l === 'speed') return depth[fr * N + i] ? speed[fr * N + i] * 0.04 : -1;
+  if (l === 'pw') return pw[fr * N + i] / 255;
+}
+function draw() {
+  const sc = SCALES[layer], cols = sc ? sc.colors.map(hex) : null, A = 0.9;
+  const cmp = layer === 'cmp' ? [css('--cmp-both'), css('--cmp-gradis'), css('--cmp-emu')].map(hex) : null;
+  const rj = refIdx[f];
+  for (let i = 0; i < N; i++) {
+    let r = shade[i * 3], g = shade[i * 3 + 1], b = shade[i * 3 + 2], col = null;
+    if (cmp) {
+      if (rj !== undefined) {
+        const e = depth[f * N + i] > 0, q = ref[rj * N + i] > 0;
+        col = e && q ? cmp[0] : q ? cmp[1] : e ? cmp[2] : null;
+      }
+    } else {
+      const v = valueAt(layer, f, i);
+      const k = layer === 'speed' ? (v < 0 ? -1 : classOf(sc.edges, v)) : classOf(sc.edges, v);
+      if (k >= 0) col = cols[k];
+    }
+    if (col) { r = r * (1 - A) + col[0] * A; g = g * (1 - A) + col[1] * A; b = b * (1 - A) + col[2] * A; }
+    px[i * 4] = r; px[i * 4 + 1] = g; px[i * 4 + 2] = b; px[i * 4 + 3] = 255;
+  }
+  if (sel) {                                                      // outline of the selected segment
+    const ink = matchMedia('(prefers-color-scheme: dark)').matches ? 255 : 11;
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      const i = r * W + c; if (lab[i] !== sel) continue;
+      if (c === 0 || c === W - 1 || r === 0 || r === H - 1 || lab[i - 1] !== sel || lab[i + 1] !== sel || lab[i - W] !== sel || lab[i + W] !== sel)
+        { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = ink; }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+// ---- legend
+
+// ---- the calculation behind each layer (equation numbers follow the "How it works" pages)
+const CALC = {
+  depth: ['Depth', String.raw`<p>Up to the hand-off the map is GRADIS. After it, every segment takes its most probable candidate
+    \(\hat k\) at each lead (<a href="#choice">Eq. 14</a>), laid on the terrain. For a level candidate
+    (<a href="#candidates">Eq. 7</a>),</p>
+    $$h_i = \max\big(\eta_i + \delta_{\hat k} - z_i,\ 0\big),$$
+    <p>where \(\eta\) is the hand-off water surface and \(z\) the ground; a trend candidate uses Eq. 9. Between leads,
+    depth is interpolated linearly (<a href="#handoff">Eq. 3</a>). Cells shallower than 5 cm are dry.</p>`],
+  speed: ['Speed', String.raw`<p>The hand-off velocity scaled by the factor the velocity network chooses for the segment and lead
+    (<a href="#candidates">Eq. 10</a>):</p>
+    $$|\mathbf u_i| = \hat\varphi\,|\mathbf u_{D,i}|, \qquad \hat\varphi \in \{0, 0.25, \ldots, 3\},$$
+    <p>on the cells wet in the depth forecast; dry cells have no flow. Up to the hand-off the map is GRADIS.</p>`],
+  pw: ['Flood probability', String.raw`<p>The calibrated probabilities of the 21 candidates (three seeds averaged, one temperature per
+    lead) summed over the candidates that wet the cell (<a href="#probability">Eqs. 19 to 21</a>):</p>
+    $$P(\text{wet}_i) = \sum_{k} p_k\,\mathbb 1[h_{k,i} > 0.05\ \text{m}].$$
+    <p>No ensemble is run. Up to the hand-off the map is the simulated wet area.</p>`],
+  cmp: ['Comparison with GRADIS', String.raw`<p>GRADIS kept running past the hand-off on the same inflow, and its depth was kept at 1, 3, 6,
+    and 12 h. A cell is wet when deeper than 5 cm. With \(W_f\) and \(W_r\) the wet cells of the forecast and of GRADIS
+    (<a href="#change">Eqs. 22 and 23</a>),</p>
+    $$\mathrm{CSI} = \frac{|W_f \cap W_r|}{|W_f \cup W_r|}, \qquad \mathrm{CSI}_\Delta = \frac{\sum\text{hit}}{\sum C + \sum\text{fa}}.$$
+    <p>Orange cells are flooding the forecast missed; green cells are water it added.</p>`],
+};
+function legend() {
+  const el = $('legend'), note = $('lnote');
+  $('calct').textContent = CALC[layer][0]; $('calc').innerHTML = CALC[layer][1]; tex($('calc'));
+  if (layer === 'cmp') {
+    el.className = 'legend cat';
+    el.innerHTML = [['--cmp-both', 'wet in both'], ['--cmp-gradis', 'only GRADIS (missed)'], ['--cmp-emu', 'only the forecast (extra)']]
+      .map(([v, t]) => `<span class="sw"><i style="background:var(${v})"></i>${t}</span>`).join('');
+    note.textContent = refIdx[f] === undefined ? 'GRADIS maps exist at 1, 3, 6, and 12 h: the time jumps to the nearest one.' : '';
+    return;
+  }
+  const sc = SCALES[layer]; el.className = 'legend';
+  el.innerHTML = sc.colors.map((c, j) => `<span class="sw"><i style="background:${c}"></i>${j === 0 && layer !== 'speed' ? '≥ ' : ''}${sc.fmt(sc.edges[j])}${j === 0 && sc.unit ? ' ' + sc.unit : ''}</span>`).join('');
+  note.textContent = '';
+}
+
+// ---- time
+const slider = $('t'); slider.max = F - 1;
+const TICKS = [0, 6, 12, 24, 36, 48];
+$('ticks').innerHTML = TICKS.map(h => { const j = meta.tl.reduce((b, t, k) => Math.abs(t - h) < Math.abs(meta.tl[b] - h) ? k : b, 0);
+  return `<span style="left:${j / (F - 1) * 100}%">${h ? '+' + h : '0'} h</span>`; }).join('');
+const snapRef = j => { const ks = Object.keys(refIdx).map(Number); return ks.reduce((b, k) => Math.abs(k - j) < Math.abs(b - j) ? k : b, ks[0]); };
+function setFrame(j, fromUser) {
+  f = layer === 'cmp' ? snapRef(j) : j; slider.value = f;
+  const t = meta.tl[f], fc = t > meta.handoff + 1e-6;
+  $('tl').textContent = f === 0 ? 'Issue time' : `+${t < 1 ? t.toFixed(1) : (Math.round(t * 10) / 10).toFixed(Math.abs(t - Math.round(t)) < 0.05 ? 0 : 1)} h`;
+  $('phase').textContent = f === 0 ? 'GRADIS' : !fc ? 'hand-off · GRADIS' : 'forecast';
+  $('phase').className = 'phase' + (fc ? ' fc' : '');
+  document.querySelectorAll('#scores tr').forEach(r => r.setAttribute('aria-selected', String(refKey[f] === r.dataset.k)));
+  draw(); legend(); bars();
+}
+slider.addEventListener('input', () => setFrame(+slider.value, true));
+$('play').addEventListener('click', () => {
+  if (playing) { clearInterval(playing); playing = null; $('play').textContent = '▶'; return; }
+  $('play').textContent = '❚❚';
+  playing = setInterval(() => {
+    const ks = layer === 'cmp' ? Object.keys(refIdx).map(Number).sort((a, b) => a - b) : [...Array(F).keys()];
+    const nx = ks.find(k => k > f); setFrame(nx === undefined ? ks[0] : nx);
+  }, layer === 'cmp' ? 1200 : 650);
+});
+
+// ---- layers
+document.querySelectorAll('#layers button').forEach(b => b.addEventListener('click', () => {
+  layer = b.dataset.l;
+  document.querySelectorAll('#layers button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  setFrame(f);
+}));
+
+// ---- scores against GRADIS (rows open the comparison at that lead)
+$('scores').innerHTML = Object.keys(meta.refs).map(k =>
+  `<tr data-k="${k}" aria-selected="false"><td>+${k} h</td><td>${meta.csi[k].toFixed(2)}</td><td>${meta.csi_change[k].toFixed(2)}</td><td>${meta.csi_persist[k].toFixed(2)}</td></tr>`).join('');
+document.querySelectorAll('#scores tr').forEach(r => r.addEventListener('click', () => {
+  layer = 'cmp'; document.querySelectorAll('#layers button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.l === 'cmp')));
+  setFrame(meta.tl.indexOf(meta.refs[r.dataset.k]));
+}));
+
+// ---- candidate bars for the selected segment, at the lead nearest the current time
+const leadOf = () => { const t = Math.max(meta.tl[f], 1); return meta.leads.reduce((b, L, j) => Math.abs(L - t) < Math.abs(meta.leads[b] - t) ? j : b, 0); };
+const P = (j, s, k) => prob[(j * NS + s) * K + k] / 255;
+function bars() {
+  const svg = $('bars');
+  if (!sel) { svg.innerHTML = ''; $('choice').textContent = ''; return; }
+  const j = leadOf(), L = meta.leads[j], ps = meta.options.map((_, k) => P(j, sel, k));
+  const best = ps.indexOf(Math.max(...ps)), nLev = meta.options.filter(o => !o.startsWith('trend')).length;
+  $('segt').textContent = `Segment ${sel} · the choice for +${L} h`;
+  $('choice').innerHTML = ps.every(p => p === ps[0]) ? 'No decision for this segment.' :
+    `Chosen: <b>${meta.options[best]}</b> with probability <b>${Math.round(ps[best] * 100)}%</b>`;
+  const x0 = 28, y0 = 8, h = 108, gap = 2, gGap = 12, bw = (340 - x0 - gGap - gap * (K - 1)) / K;
+  const X = k => x0 + k * (bw + gap) + (k >= nLev ? gGap : 0);
+  let s = '';
+  for (const v of [0, 0.5, 1]) { const y = y0 + h * (1 - v);
+    s += `<line x1="${x0}" x2="340" y1="${y}" y2="${y}" stroke="var(${v ? '--grid' : '--axis'})" stroke-width="1"/><text x="${x0 - 5}" y="${y + 3.5}" text-anchor="end">${v * 100}%</text>`; }
+  ps.forEach((p, k) => {
+    const bh = Math.max(p * h, p > 0 ? 1 : 0), x = X(k), y = y0 + h - bh, r = Math.min(4, bw / 2, bh);
+    if (bh > 0) s += `<path class="bar${k === best ? ' on' : ''}" d="M${x},${y0 + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${y0 + h} Z"/>`;
+    s += `<rect class="hit" data-k="${k}" x="${x - gap / 2}" y="${y0}" width="${bw + gap}" height="${h}"/>`;
+  });
+  const mid = (a, b) => (X(a) + X(b) + bw) / 2;
+  s += `<text x="${X(0)}" y="${y0 + h + 14}">−4 m</text><text x="${mid(7, 7)}" y="${y0 + h + 14}" text-anchor="middle">0</text><text x="${X(nLev - 1) + bw}" y="${y0 + h + 14}" text-anchor="end">+4 m</text>`;
+  s += `<text x="${mid(nLev, K - 1)}" y="${y0 + h + 14}" text-anchor="middle">trend ×0.25–3</text>`;
+  s += `<text x="${mid(0, nLev - 1)}" y="${y0 + h + 28}" text-anchor="middle">level change</text>`;
+  svg.innerHTML = s;
+  svg.querySelectorAll('.hit').forEach(r => {
+    r.addEventListener('mousemove', ev => { const k = +r.dataset.k; tipAt(ev, `<b>${meta.options[k]}</b><br><span class="k">probability</span> ${(ps[k] * 100).toFixed(1)}%`); });
+    r.addEventListener('mouseleave', hideTip);
+  });
+}
+
+// ---- tooltips and picking
+const tip = $('tip'), fig = document.querySelector('figure.map');
+function tipAt(ev, html) {
+  tip.innerHTML = html; tip.style.display = 'block';
+  const host = fig.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = ev.clientX - host.left + 14, y = ev.clientY - host.top + 14;
+  if (ev.currentTarget.closest && !fig.contains(ev.currentTarget)) { x = ev.clientX - host.left - tw - 14; y = ev.clientY - host.top - th / 2; }
+  tip.style.left = Math.min(Math.max(x, 4), Math.max(host.width, window.innerWidth - host.left) - tw - 4) + 'px';
+  tip.style.top = Math.max(y, 4) + 'px';
+}
+function hideTip() { tip.style.display = 'none'; }
+const cellAt = ev => { const b = cv.getBoundingClientRect(); const c = Math.floor((ev.clientX - b.left) / b.width * W), r = Math.floor((ev.clientY - b.top) / b.height * H);
+  return c >= 0 && c < W && r >= 0 && r < H ? r * W + c : -1; };
+cv.addEventListener('mousemove', ev => {
+  const i = cellAt(ev); if (i < 0) return hideTip();
+  const d = depth[f * N + i] / 100, rows = [`<span class="k">ground</span> ${zf[i].toFixed(1)} m`];
+  rows.push(`<span class="k">depth</span> <b>${d ? d.toFixed(2) + ' m' : 'dry'}</b>`);
+  if (d) rows.push(`<span class="k">speed</span> ${(speed[f * N + i] * 0.04).toFixed(2)} m/s`);
+  if (meta.tl[f] > meta.handoff) rows.push(`<span class="k">flood probability</span> ${Math.round(pw[f * N + i] / 2.55)}%`);
+  if (refIdx[f] !== undefined) { const q = ref[refIdx[f] * N + i] / 100; rows.push(`<span class="k">GRADIS depth</span> ${q ? q.toFixed(2) + ' m' : 'dry'}`); }
+  rows.push(`<span class="k">segment</span> ${lab[i]}`);
+  tipAt(ev, rows.join('<br>'));
+});
+cv.addEventListener('mouseleave', hideTip);
+cv.addEventListener('click', ev => { const i = cellAt(ev); if (i >= 0 && lab[i]) { sel = lab[i]; draw(); bars(); } });
+
+// ---- scale bar
+function scale() { const b = cv.getBoundingClientRect(); $('scale').querySelector('i').style.width = (1000 / dx) * b.width / W + 'px'; }
+new ResizeObserver(scale).observe(cv);
+
+// ---- start: the segment that floods most between the hand-off and +12 h
+{
+  const j0 = meta.tl.indexOf(meta.handoff), j1 = meta.tl.indexOf(meta.refs['12']), gain = new Float64Array(NS);
+  for (let i = 0; i < N; i++) if (!depth[j0 * N + i] && depth[j1 * N + i]) gain[lab[i]]++;
+  gain[0] = 0; sel = gain.indexOf(Math.max(...gain));
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { buildShade(); draw(); });
+setFrame(meta.tl.indexOf(meta.refs['6']));
+
+// ---- idea 6: the scores of this example
+$('chg').innerHTML = Object.keys(meta.refs).map(k =>
+  `<tr><td>+${k} h</td><td>${meta.csi[k].toFixed(2)}</td><td>${meta.csi_change[k].toFixed(2)}</td><td>${meta.csi_persist[k].toFixed(2)}</td></tr>`).join('');
+
+// ---- links such as #example?layer=pw open the explorer on a layer
+onLayer = l => { const b = document.querySelector(`#layers button[data-l="${l}"]`); if (b) b.click(); };
+if (wantLayer) onLayer(wantLayer);
+</script>
+</body>
+</html>

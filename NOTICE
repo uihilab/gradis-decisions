@@ -1,0 +1,22 @@
+gradis-decisions
+Copyright 2026 Hydroinformatics Lab, Tulane University
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). This applies to the code and to the trained networks
+in python/gradis_decisions/models.
+
+Third-party software
+--------------------
+Bundled into js/src/ort by js/scripts/assemble.mjs (not stored in this repository):
+  ONNX Runtime Web (onnxruntime-web), Copyright (c) Microsoft Corporation, MIT License.
+
+Loaded at run time, not redistributed:
+  Pyodide, from its CDN, Mozilla Public License 2.0, with the NumPy and SciPy packages it serves (BSD 3-Clause).
+  KaTeX, from its CDN by the project page (docs/index.html), MIT License.
+
+Dependencies of the Python package, installed by pip:
+  NumPy (BSD 3-Clause), SciPy (BSD 3-Clause), ONNX Runtime (MIT).
+
+Training data
+-------------
+The networks were trained on floods simulated with GRADIS from U.S. Geological Survey discharge records and 3DEP
+terrain (public domain). GRADIS and its solvers are separate software under their own license and are not included.

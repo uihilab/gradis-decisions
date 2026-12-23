@@ -1,0 +1,46 @@
+{
+  "name": "gradis-decisions",
+  "version": "0.1.0",
+  "description": "Flood emulator for 2D shallow-water simulations: small networks choose among physics-built water surfaces to forecast depth, velocity, and flood probability up to 48 h ahead, in the browser",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Hydroinformatics Lab, Tulane University",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/uihilab/gradis-decisions.git",
+    "directory": "js"
+  },
+  "homepage": "https://github.com/uihilab/gradis-decisions#readme",
+  "bugs": {
+    "url": "https://github.com/uihilab/gradis-decisions/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./field": "./src/field.js",
+    "./worker": "./src/worker.js"
+  },
+  "files": [
+    "src",
+    "models",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "flood",
+    "emulator",
+    "shallow water",
+    "hydrology",
+    "onnx",
+    "forecast"
+  ],
+  "scripts": {
+    "prepack": "node scripts/assemble.mjs"
+  },
+  "devDependencies": {
+    "onnxruntime-web": "1.31.1"
+  }
+}

@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use gradis-decisions, please cite it as below."
+title: "gradis-decisions"
+abstract: "A flood emulator that takes over from a two-dimensional shallow-water simulation and forecasts 1 to 48 h ahead, with small decision networks that choose among candidate water surfaces built by deterministic hydraulics. Python and JavaScript."
+type: software
+version: 0.1.0
+license: Apache-2.0
+repository-code: "https://github.com/uihilab/gradis-decisions"
+authors:
+  - family-names: "Erazo Ramirez"
+    given-names: "Carlos"
+    affiliation: "ByWater Institute, Tulane University"
+  - family-names: "Demir"
+    given-names: "Ibrahim"
+    affiliation: "ByWater Institute, Tulane University"
+keywords:
+  - flood
+  - emulator
+  - shallow water
+  - forecasting
+  - hydroinformatics

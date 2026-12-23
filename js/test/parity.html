@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>gradis-decisions: browser parity</title>
+<pre id="out">running...</pre>
+<script type="module">
+// The JavaScript package on one GRADIS hand-off (the fixture of python/tests/test_parity.py), compared with the depth
+// and P(wet) maps GRADIS's panel decoded. Serve the repository root, then open
+//   js/test/parity.html                 (or add ?fix=<URL of another fixture folder>)
+import { Emulator } from '../src/index.js';
+const fix = new URL(new URLSearchParams(location.search).get('fix') ?? '../../python/tests/fixture/mo20241105_07061600/', location.href).href.replace(/\/?$/, '/');
+const out = document.getElementById('out'), say = s => { out.textContent += '\n' + s; };
+const gz = async (n, T = Float32Array) => new T(await new Response((await fetch(fix + n + '.gz')).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const raw = async n => new Float32Array(await (await fetch(fix + n)).arrayBuffer());
+try {
+  const e = await (await fetch(fix + 'event.json')).json(), t = performance.now();
+  const thr = new URLSearchParams(location.search).get('threads');                 // ?threads=1: one CPU thread
+  const emu = await Emulator.load(thr ? { worker: new URL(`../src/worker.js?threads=${thr}`, location.href).href } : {}); emu.onlog = say;
+  const domain = { key: e.event, z: await gz('z.f32'), W: e.W, H: e.H, dx: e.dx, inflowCells: await gz('idx.i32', Int32Array) };
+  const st = async (p, tt) => ({ t: tt, h: await gz(`${p}_h.f32`), u: await gz(`${p}_u.f32`), v: await gz(`${p}_v.f32`) });
+  const fc = await emu.forecast({ domain, issue: await st('s0', e.t0), before: [await gz('s1_h.f32'), await gz('s2_h.f32')],
+    handoff: await st('sa', e.ta), record: e.rec, event: e.site });
+  const res = {};
+  for (const L of [1, 3, 6, 12]) {
+    const f = fc.at(L), hb = await raw(`panel_lead_${L}h_hf.f32`), pb = await raw(`panel_lead_${L}h_pw.f32`);
+    let dh = 0, dp = 0, nw = 0;
+    for (let i = 0; i < hb.length; i++) { dh = Math.max(dh, Math.abs(f.h[i] - hb[i])); dp = Math.max(dp, Math.abs(f.pw[i] - pb[i])); if ((f.h[i] > .05) !== (hb[i] > .05)) nw++; }
+    res[L] = { maxDepthDiff: dh, maxPwetDiff: dp, wetInOneOnly: nw };
+    say(`${L} h: max |depth diff| ${dh.toExponential(2)} m, max |P(wet) diff| ${dp.toExponential(2)}, cells wet in one only ${nw}`);
+  }
+  say(`total ${((performance.now() - t) / 1000).toFixed(1)} s`);
+  window.__result = res;
+} catch (err) { say('ERROR ' + err.stack); window.__result = { error: String(err) }; }
+</script>

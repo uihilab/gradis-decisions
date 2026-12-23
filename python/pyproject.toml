@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gradis-decisions"
+version = "0.1.0"
+description = "Flood emulator for 2D shallow-water simulations: small networks choose among physics-built water surfaces to forecast depth, velocity, and flood probability up to 48 h ahead"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Carlos Erazo Ramirez" }, { name = "Ibrahim Demir" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "onnxruntime>=1.17"]
+classifiers = ["License :: OSI Approved :: Apache Software License", "Programming Language :: Python :: 3",
+               "Programming Language :: Python :: 3.10", "Programming Language :: Python :: 3.11",
+               "Programming Language :: Python :: 3.12", "Programming Language :: Python :: 3.13",
+               "Topic :: Scientific/Engineering :: Hydrology"]
+
+[project.urls]
+Homepage = "https://github.com/uihilab/gradis-decisions"
+Issues = "https://github.com/uihilab/gradis-decisions/issues"
+
+[tool.setuptools.packages.find]
+include = ["gradis_decisions*"]
+
+[tool.setuptools.package-data]
+gradis_decisions = ["models/*/*"]
